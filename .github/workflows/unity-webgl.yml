@@ -1,0 +1,79 @@
+name: Build Unity WebGL from GoFile
+
+on:
+  workflow_dispatch:
+    inputs:
+      gofile_url:
+        description: Public GoFile link to a ZIP containing one Unity project
+        required: true
+        type: string
+        default: https://gofile.io/d/nEbcJtrE
+
+permissions:
+  contents: read
+
+jobs:
+  build-webgl:
+    name: Download and build WebGL
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GOFILE_URL: ${{ inputs.gofile_url }}
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+
+    steps:
+      - name: Checkout workflow scripts
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install downloader dependency
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Download and extract Unity project
+        id: project
+        run: python scripts/download_gofile_zip.py
+
+      - name: Check Unity license configuration
+        run: |
+          if [ -z "$UNITY_LICENSE" ] && { [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; }; then
+            echo "::error::Configure the repository secret UNITY_LICENSE, or both UNITY_EMAIL and UNITY_PASSWORD, before running this workflow."
+            exit 1
+          fi
+
+      - name: Build WebGL
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: ${{ steps.project.outputs.project_path }}
+          unityVersion: auto
+          targetPlatform: WebGL
+          buildName: Servermine
+          buildsPath: build/WebGL
+          allowDirtyBuild: true
+
+      - name: Upload WebGL build
+        uses: actions/upload-artifact@v4
+        with:
+          name: servermine-webgl
+          path: build/WebGL
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build summary
+        if: success()
+        run: |
+          {
+            echo '## Unity WebGL build ready'
+            echo
+            echo 'The WebGL files are attached to this run as the **servermine-webgl** artifact.'
+            echo 'Download and extract the artifact, then serve its `index.html` from a web server.'
+          } >> "$GITHUB_STEP_SUMMARY"
