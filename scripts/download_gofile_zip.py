@@ -170,12 +170,17 @@ def main() -> None:
     project_root = projects[0].parent.parent.resolve()
     workspace = Path(os.environ.get("GITHUB_WORKSPACE", ".")).resolve()
     relative = project_root.relative_to(workspace)
+    version_file = projects[0]
+    version_match = re.search(r"^m_EditorVersion:\s*([0-9]+\.[0-9]+\.[0-9]+[a-z][0-9]+)\s*$", version_file.read_text(encoding="utf-8"), re.MULTILINE)
+    if not version_match:
+        fail("Could not read a valid Unity editor version from ProjectSettings/ProjectVersion.txt.")
     output_file = os.environ.get("GITHUB_OUTPUT")
     if not output_file:
         fail("GITHUB_OUTPUT is not set; this script must run inside GitHub Actions.")
     with open(output_file, "a", encoding="utf-8") as output:
         output.write(f"project_path={relative.as_posix()}\n")
-    print(f"Unity project found at {relative.as_posix()}.")
+        output.write(f"unity_version={version_match.group(1)}\n")
+    print(f"Unity project found at {relative.as_posix()} (Unity {version_match.group(1)}).")
 
 
 if __name__ == "__main__":

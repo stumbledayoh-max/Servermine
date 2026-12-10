@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 360
     env:
       GOFILE_URL: ${{ inputs.gofile_url }}
-      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
 
@@ -39,26 +38,73 @@ jobs:
         id: project
         run: python scripts/download_gofile_zip.py
 
-      - name: Check Unity license configuration
+      # Use the pinned container scripts directly: the unity-builder action wrapper
+      # currently rejects Personal credentials before its in-container activation runs.
+      - name: Checkout pinned GameCI build scripts
+        uses: actions/checkout@v4
+        with:
+          repository: game-ci/cli
+          ref: 57bbc835424d3bfb6ca1ee334300c5cdb677db34
+          path: .gameci-cli
+          persist-credentials: false
+
+      - name: Build WebGL with headless Unity Personal activation
+        env:
+          UNITY_VERSION: ${{ steps.project.outputs.unity_version }}
+          UNITY_PROJECT_PATH: ${{ steps.project.outputs.project_path }}
         run: |
-          if [ -z "$UNITY_LICENSE" ] && { [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; }; then
-            echo "::error::Configure the repository secret UNITY_LICENSE, or both UNITY_EMAIL and UNITY_PASSWORD, before running this workflow."
+          set -euo pipefail
+          if [[ -z "$UNITY_EMAIL" || -z "$UNITY_PASSWORD" ]]; then
+            echo "::error::Set the UNITY_EMAIL and UNITY_PASSWORD repository secrets to a Unity account with an available Personal seat."
             exit 1
           fi
 
-      - name: Build WebGL
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          projectPath: ${{ steps.project.outputs.project_path }}
-          unityVersion: auto
-          targetPlatform: WebGL
-          buildName: Servermine
-          buildsPath: build/WebGL
-          allowDirtyBuild: true
+          image="unityci/editor:ubuntu-${UNITY_VERSION}-webgl-3"
+          scripts="$GITHUB_WORKSPACE/.gameci-cli/dist"
+          mkdir -p "$RUNNER_TEMP/_github_home" "$RUNNER_TEMP/_github_workflow"
+          docker pull "$image"
+
+          docker run --rm \
+            --workdir /github/workspace \
+            --volume "$RUNNER_TEMP/_github_home:/root" \
+            --volume "$RUNNER_TEMP/_github_workflow:/github/workflow" \
+            --volume "$GITHUB_WORKSPACE:/github/workspace" \
+            --volume "$scripts/default-build-script:/UnityBuilderAction:ro" \
+            --volume "$scripts/platforms/ubuntu/steps:/steps:ro" \
+            --volume "$scripts/platforms/ubuntu/entrypoint.sh:/entrypoint.sh:ro" \
+            --volume "$scripts/unity-config:/usr/share/unity3d/config:ro" \
+            --volume "$scripts/BlankProject:/BlankProject:ro" \
+            --env UNITY_EMAIL \
+            --env UNITY_PASSWORD \
+            --env UNITY_LICENSING_METHOD=personal \
+            --env UNITY_VERSION="$UNITY_VERSION" \
+            --env PROJECT_PATH="$UNITY_PROJECT_PATH" \
+            --env BUILD_TARGET=WebGL \
+            --env BUILD_NAME=Servermine \
+            --env BUILD_PATH=build/WebGL \
+            --env BUILD_FILE=Servermine \
+            --env BUILD_METHOD= \
+            --env BUILD_PROFILE= \
+            --env VERSION=0.0.1 \
+            --env SKIP_ACTIVATION=false \
+            --env MANUAL_EXIT=false \
+            --env ENABLE_GPU=false \
+            --env CUSTOM_PARAMETERS= \
+            --env GITHUB_WORKSPACE=/github/workspace \
+            --env GITHUB_REF \
+            --env GITHUB_SHA \
+            --env GITHUB_REPOSITORY \
+            --env GITHUB_ACTOR \
+            --env GITHUB_WORKFLOW \
+            --env GITHUB_HEAD_REF \
+            --env GITHUB_BASE_REF \
+            --env GITHUB_EVENT_NAME \
+            --env GITHUB_RUN_NUMBER \
+            --env GITHUB_RUN_ID \
+            --env RUNNER_OS \
+            --env RUNNER_TEMP \
+            --env RUNNER_WORKSPACE \
+            "$image" /bin/bash -c /entrypoint.sh
 
       - name: Upload WebGL build
         uses: actions/upload-artifact@v4
