@@ -104,7 +104,7 @@ jobs:
             --env RUNNER_OS \
             --env RUNNER_TEMP \
             --env RUNNER_WORKSPACE \
-            "$image" /bin/bash -c /entrypoint.sh
+            "$image" /bin/bash /entrypoint.sh
 
       - name: Upload WebGL build
         uses: actions/upload-artifact@v4
